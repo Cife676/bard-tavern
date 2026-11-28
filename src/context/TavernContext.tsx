@@ -44,7 +44,7 @@ interface TavernContextType {
   toggleHearthSound: () => void;
   joinLobby: (codeOrId: string, password?: string) => Promise<boolean>;
   leaveLobby: () => void;
-  createLobby: (name: string, description?: string, password?: string) => Promise<Lobby>;
+  createLobby: (name: string, description?: string, password?: string, forceLocal?: boolean) => Promise<Lobby>;
   hostPlay: () => Promise<void>;
   hostPause: () => Promise<void>;
   hostSeek: (position: number) => Promise<void>;
@@ -604,7 +604,12 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // Create lobby
-  const createLobby = async (name: string, description?: string, password?: string): Promise<Lobby> => {
+  const createLobby = async (
+    name: string,
+    description?: string,
+    password?: string,
+    forceLocal?: boolean
+  ): Promise<Lobby> => {
     setIsConnecting(true);
     try {
       const newLobby = await TavernService.createLobby({
@@ -613,6 +618,7 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         password,
         hostSessionId: userSession.sessionId,
         hostName: userSession.displayName,
+        forceLocal,
       });
 
       const fetchedTracks = await TavernService.getTracks(newLobby.id);

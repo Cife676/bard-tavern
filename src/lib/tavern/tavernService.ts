@@ -58,39 +58,44 @@ export class TavernService {
   static async listActiveLobbies(): Promise<Lobby[]> {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
-        .from('lobbies')
-        .select('*')
-        .eq('status', 'active')
-        .order('updated_at', { ascending: false });
+      try {
+        const { data, error } = await supabase
+          .from('lobbies')
+          .select('*')
+          .eq('status', 'active')
+          .order('updated_at', { ascending: false });
 
-      if (error) {
-        console.error('Error fetching lobbies from Supabase:', error);
+        if (error) {
+          console.error('Error fetching lobbies from Supabase:', error);
+          return this.getLocalDemoLobbies();
+        }
+
+        return (data || []).map((row) => ({
+          id: row.id,
+          code: row.code,
+          name: row.name,
+          description: row.description || '',
+          host_session_id: row.host_session_id,
+          host_name: row.host_name,
+          has_password: Boolean(row.password_hash),
+          password_hash: row.password_hash,
+          is_locked: row.is_locked,
+          current_track_id: row.current_track_id,
+          is_playing: row.is_playing,
+          playback_position: row.playback_position,
+          playback_rate: row.playback_rate || 1.0,
+          playback_updated_at: row.playback_updated_at,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+          last_heartbeat_at: row.last_heartbeat_at,
+          status: row.status,
+          member_count: 1,
+          current_track: null,
+        }));
+      } catch (err) {
+        console.warn('Supabase offline in listActiveLobbies:', err);
         return this.getLocalDemoLobbies();
       }
-
-      return (data || []).map((row) => ({
-        id: row.id,
-        code: row.code,
-        name: row.name,
-        description: row.description || '',
-        host_session_id: row.host_session_id,
-        host_name: row.host_name,
-        has_password: Boolean(row.password_hash),
-        password_hash: row.password_hash,
-        is_locked: row.is_locked,
-        current_track_id: row.current_track_id,
-        is_playing: row.is_playing,
-        playback_position: row.playback_position,
-        playback_rate: row.playback_rate || 1.0,
-        playback_updated_at: row.playback_updated_at,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-        last_heartbeat_at: row.last_heartbeat_at,
-        status: row.status,
-        member_count: 1,
-        current_track: null,
-      }));
     }
 
     return this.getLocalDemoLobbies();
@@ -102,40 +107,45 @@ export class TavernService {
   static async getLobbyByCode(codeOrId: string): Promise<Lobby | null> {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const clean = codeOrId.trim();
-      const isUUID = clean.length === 36 && clean.includes('-');
-      let query = supabase.from('lobbies').select('*');
-      if (isUUID) {
-        query = query.eq('id', clean);
-      } else {
-        query = query.ilike('code', clean);
-      }
+      try {
+        const clean = codeOrId.trim();
+        const isUUID = clean.length === 36 && clean.includes('-');
+        let query = supabase.from('lobbies').select('*');
+        if (isUUID) {
+          query = query.eq('id', clean);
+        } else {
+          query = query.ilike('code', clean);
+        }
 
-      const { data, error } = await query.maybeSingle();
-      if (error || !data) {
+        const { data, error } = await query.maybeSingle();
+        if (error || !data) {
+          return this.getLocalDemoLobbyByCode(codeOrId);
+        }
+
+        return {
+          id: data.id,
+          code: data.code,
+          name: data.name,
+          description: data.description || '',
+          host_session_id: data.host_session_id,
+          host_name: data.host_name,
+          has_password: Boolean(data.password_hash),
+          password_hash: data.password_hash,
+          is_locked: data.is_locked,
+          current_track_id: data.current_track_id,
+          is_playing: data.is_playing,
+          playback_position: data.playback_position,
+          playback_rate: data.playback_rate || 1.0,
+          playback_updated_at: data.playback_updated_at,
+          created_at: data.created_at,
+          updated_at: data.updated_at,
+          last_heartbeat_at: data.last_heartbeat_at,
+          status: data.status,
+        };
+      } catch (err) {
+        console.warn('Supabase offline in getLobbyByCode:', err);
         return this.getLocalDemoLobbyByCode(codeOrId);
       }
-
-      return {
-        id: data.id,
-        code: data.code,
-        name: data.name,
-        description: data.description || '',
-        host_session_id: data.host_session_id,
-        host_name: data.host_name,
-        has_password: Boolean(data.password_hash),
-        password_hash: data.password_hash,
-        is_locked: data.is_locked,
-        current_track_id: data.current_track_id,
-        is_playing: data.is_playing,
-        playback_position: data.playback_position,
-        playback_rate: data.playback_rate || 1.0,
-        playback_updated_at: data.playback_updated_at,
-        created_at: data.created_at,
-        updated_at: data.updated_at,
-        last_heartbeat_at: data.last_heartbeat_at,
-        status: data.status,
-      };
     }
 
     return this.getLocalDemoLobbyByCode(codeOrId);
@@ -150,76 +160,92 @@ export class TavernService {
     password?: string;
     hostSessionId: string;
     hostName: string;
+    forceLocal?: boolean;
   }): Promise<Lobby> {
     const code = generateLobbyCode();
     const passwordHash = params.password ? await hashPassword(params.password) : null;
     const nowIso = new Date().toISOString();
 
-    const supabase = getSupabaseClient();
+    const supabase = params.forceLocal ? null : getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
-        .from('lobbies')
-        .insert({
-          code,
-          name: params.name,
-          description: params.description || '',
-          host_session_id: params.hostSessionId,
-          host_name: params.hostName,
+      try {
+        const { data, error } = await supabase
+          .from('lobbies')
+          .insert({
+            code,
+            name: params.name,
+            description: params.description || '',
+            host_session_id: params.hostSessionId,
+            host_name: params.hostName,
+            password_hash: passwordHash,
+            is_locked: Boolean(passwordHash),
+            is_playing: false,
+            playback_position: 0,
+            playback_rate: 1.0,
+            playback_updated_at: nowIso,
+            status: 'active',
+          })
+          .select()
+          .single();
+
+        if (error) {
+          console.error('Supabase create lobby error:', error);
+          throw new Error(error.message);
+        }
+
+        // Add starter tracks to this newly created lobby in Supabase
+        try {
+          const starterInserts = STARTER_BARDS_TRACKS.map((t, idx) => ({
+            lobby_id: data.id,
+            title: t.title,
+            artist: t.artist,
+            audio_url: t.audio_url,
+            storage_path: t.storage_path,
+            duration: t.duration,
+            file_size: 2500000,
+            mime_type: t.mime_type,
+            order_index: idx,
+            added_by: params.hostName,
+          }));
+          await supabase.from('tracks').insert(starterInserts);
+        } catch (err) {
+          console.warn('Could not seed starter tracks:', err);
+        }
+
+        return {
+          id: data.id,
+          code: data.code,
+          name: data.name,
+          description: data.description || '',
+          host_session_id: data.host_session_id,
+          host_name: data.host_name,
+          has_password: Boolean(passwordHash),
           password_hash: passwordHash,
           is_locked: Boolean(passwordHash),
+          current_track_id: null,
           is_playing: false,
           playback_position: 0,
           playback_rate: 1.0,
           playback_updated_at: nowIso,
+          created_at: data.created_at,
+          updated_at: data.updated_at,
+          last_heartbeat_at: data.last_heartbeat_at,
           status: 'active',
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('Supabase create lobby error:', error);
-        throw new Error(error.message);
+        };
+      } catch (err: unknown) {
+        console.warn('Supabase create lobby network failure:', err);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (
+          errMsg.includes('Failed to fetch') ||
+          errMsg.includes('NetworkError') ||
+          errMsg.includes('fetch')
+        ) {
+          throw new Error(
+            'Cannot connect to Supabase database. Your Supabase project is likely PAUSED due to free-tier inactivity. Please restore it in your Supabase Dashboard, or kindle in offline mode.'
+          );
+        }
+        throw err;
       }
-
-      // Add starter tracks to this newly created lobby in Supabase
-      try {
-        const starterInserts = STARTER_BARDS_TRACKS.map((t, idx) => ({
-          lobby_id: data.id,
-          title: t.title,
-          artist: t.artist,
-          audio_url: t.audio_url,
-          storage_path: t.storage_path,
-          duration: t.duration,
-          file_size: 2500000,
-          mime_type: t.mime_type,
-          order_index: idx,
-          added_by: params.hostName,
-        }));
-        await supabase.from('tracks').insert(starterInserts);
-      } catch (err) {
-        console.warn('Could not seed starter tracks:', err);
-      }
-
-      return {
-        id: data.id,
-        code: data.code,
-        name: data.name,
-        description: data.description || '',
-        host_session_id: data.host_session_id,
-        host_name: data.host_name,
-        has_password: Boolean(passwordHash),
-        password_hash: passwordHash,
-        is_locked: Boolean(passwordHash),
-        current_track_id: null,
-        is_playing: false,
-        playback_position: 0,
-        playback_rate: 1.0,
-        playback_updated_at: nowIso,
-        created_at: data.created_at,
-        updated_at: data.updated_at,
-        last_heartbeat_at: data.last_heartbeat_at,
-        status: 'active',
-      };
     }
 
     // Local demo fallback
@@ -271,14 +297,18 @@ export class TavernService {
   static async getTracks(lobbyId: string): Promise<Track[]> {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data, error } = await supabase
-        .from('tracks')
-        .select('*')
-        .eq('lobby_id', lobbyId)
-        .order('order_index', { ascending: true });
+      try {
+        const { data, error } = await supabase
+          .from('tracks')
+          .select('*')
+          .eq('lobby_id', lobbyId)
+          .order('order_index', { ascending: true });
 
-      if (!error && data) {
-        return data;
+        if (!error && data) {
+          return data;
+        }
+      } catch (err) {
+        console.warn('Supabase offline in getTracks:', err);
       }
     }
     return this.getLocalDemoTracks(lobbyId);

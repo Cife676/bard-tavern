@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useTavern } from '@/context/TavernContext';
-import { Shield, Sparkles, X, Lock } from 'lucide-react';
+import { Shield, Sparkles, X, Lock, ExternalLink } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -39,6 +39,25 @@ export const CreateLobbyModal: React.FC<Props> = ({ isOpen, onClose }) => {
     }
   };
 
+  const handleCreateOffline = async () => {
+    if (!name.trim()) {
+      setError('Please provide a name for your tavern hall.');
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      setError(null);
+      await createLobby(name.trim(), description.trim(), password.trim() || undefined, true);
+      onClose();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to establish offline tavern hall.';
+      setError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
       <div className="relative w-full max-w-lg bg-gradient-to-b from-[#24151a] via-[#1c1115] to-[#120a0d] border border-[#782836] rounded-2xl shadow-2xl overflow-hidden p-6 text-neutral-100">
@@ -68,8 +87,27 @@ export const CreateLobbyModal: React.FC<Props> = ({ isOpen, onClose }) => {
         </div>
 
         {error && (
-          <div className="mt-4 p-3 rounded-xl bg-red-950/80 border border-red-800 text-red-200 text-xs">
-            {error}
+          <div className="mt-4 p-3.5 rounded-xl bg-red-950/80 border border-red-800 text-red-200 text-xs space-y-2.5">
+            <p className="font-semibold leading-relaxed">{error}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href="https://supabase.com/dashboard"
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-[#801b31] hover:bg-[#9c243f] text-[#fce8a6] border border-[#d4af37]/60 text-[11px] font-bold transition inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <span>Restore Supabase Project</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={handleCreateOffline}
+                disabled={isSubmitting}
+                className="px-3 py-1.5 rounded-lg bg-[#2e171f] hover:bg-[#471e2e] text-neutral-200 border border-[#592332] text-[11px] font-semibold transition cursor-pointer"
+              >
+                Kindle in Offline / Local Mode
+              </button>
+            </div>
           </div>
         )}
 
