@@ -145,6 +145,15 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const toggleLoopMode = () => {
     setLoopMode((prev) => {
       const next = prev === 'off' ? 'track' : prev === 'track' ? 'all' : 'off';
+      const isLoopTrack = next === 'track';
+      audioManagerRef.current?.setChannelLoop('music', isLoopTrack);
+      setChannels((chans) => ({
+        ...chans,
+        music: {
+          ...chans.music,
+          loop: isLoopTrack,
+        },
+      }));
       return next;
     });
   };
@@ -263,7 +272,8 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       trackUrl,
       targetPos,
       activeLobby.is_playing,
-      activeLobby.playback_rate
+      activeLobby.playback_rate,
+      loopMode === 'track'
     );
 
     // Keep music channel state in sync
@@ -275,7 +285,7 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         trackTitle: track?.title || 'Waiting for Bard...',
         trackUrl: trackUrl,
         isPlaying: activeLobby.is_playing,
-        loop: loopMode !== 'off',
+        loop: loopMode === 'track',
       },
     }));
   }, [activeLobby?.current_track_id, activeLobby?.is_playing, tracks, loopMode]);
@@ -303,6 +313,7 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!isCurrentHost && data.lobby_id === lobby.id) {
           if (data.loop_mode) {
             setLoopMode(data.loop_mode);
+            audioManagerRef.current?.setChannelLoop('music', data.loop_mode === 'track');
           }
 
           // 3-Channel Layered Multi-Track Synchronization
@@ -686,6 +697,12 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       targetTrackId = tracks[0].id;
     }
 
+    try {
+      await audioManagerRef.current?.playAudio();
+    } catch (e) {
+      console.warn('hostPlay audio start:', e);
+    }
+
     await syncPlaybackToAll({
       current_track_id: targetTrackId,
       is_playing: true,
@@ -764,14 +781,25 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await hostSelectTrack(tracks[prevIndex].id);
   };
 
-  // Wire up auto-advance and loop mode when a track finishes playing (Host only)
+  // Wire up auto-advance and loop mode when a track finishes playing
   useEffect(() => {
     if (!audioManagerRef.current) return;
-    audioManagerRef.current.setOnEnded(() => {
+    audioManagerRef.current.setOnEnded(async () => {
       if (isHost && activeLobby && tracks.length > 0) {
         if (loopMode === 'track') {
-          hostSeek(0);
-          hostPlay();
+          // Explicitly reset position to 0 and immediately start playback
+          audioManagerRef.current?.seek(0);
+          setCurrentTime(0);
+          try {
+            await audioManagerRef.current?.playAudio();
+          } catch (e) {
+            console.warn('Loop track playback restart error:', e);
+          }
+          await syncPlaybackToAll({
+            is_playing: true,
+            playback_position: 0,
+            playback_updated_at: new Date().toISOString(),
+          });
         } else if (loopMode === 'all') {
           hostNextTrack();
         } else {
@@ -782,6 +810,10 @@ export const TavernProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             hostPause();
           }
         }
+      } else if (!isHost && loopMode === 'track') {
+        // Audience safeguard: if audio finishes, loop back to 0 immediately
+        audioManagerRef.current?.seek(0);
+        audioManagerRef.current?.playAudio().catch(() => {});
       }
     });
   }, [isHost, activeLobby?.id, activeLobby?.current_track_id, tracks, loopMode]);

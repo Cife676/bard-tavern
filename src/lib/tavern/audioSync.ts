@@ -313,9 +313,26 @@ export class TavernAudioManager {
     this.channels[type].onEnded = cb;
   }
 
+  public setChannelLoop(type: AudioChannelType, loop: boolean) {
+    const slot = this.channels[type];
+    if (slot && slot.audio) {
+      slot.audio.loop = loop;
+    }
+  }
+
   // Backwards compatibility methods for default Music channel
-  public syncPlayback(trackUrl: string | null, targetPosition: number, isPlaying: boolean, playbackRate: number = 1.0) {
-    this.syncChannel('music', trackUrl, targetPosition, isPlaying, false);
+  public syncPlayback(
+    trackUrl: string | null,
+    targetPosition: number,
+    isPlaying: boolean,
+    playbackRate: number = 1.0,
+    loop: boolean = false
+  ) {
+    this.syncChannel('music', trackUrl, targetPosition, isPlaying, loop);
+  }
+
+  public setLoop(loop: boolean) {
+    this.setChannelLoop('music', loop);
   }
 
   public playAudio(): Promise<void> {
